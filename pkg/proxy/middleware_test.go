@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/amayabdaniel/modelgate/api/v1alpha1"
-	"github.com/amayabdaniel/modelgate/pkg/security"
 )
 
 func newTestMiddleware(t *testing.T, policy v1alpha1.InferencePolicySpec, auditFn func(AuditEvent)) *Middleware {
@@ -408,6 +407,3 @@ func TestMiddleware_EveryRequestEmitsAnAuditEvent(t *testing.T) {
 		}
 	}
 }
-
-// Ensure the security package is importable
-var _ = security.Violation{}

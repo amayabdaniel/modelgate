@@ -1,7 +1,6 @@
 package proxy
 
 import (
-	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -310,6 +309,3 @@ func loadMiddlewareFromFile(t *testing.T, path string) *Middleware {
 	}
 	return mw
 }
-
-// Ensure bytes.Reader is used elsewhere in this package's tests.
-var _ = bytes.NewReader

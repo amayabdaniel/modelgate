@@ -2,7 +2,6 @@ package security
 
 import (
 	"regexp"
-	"strings"
 )
 
 // OutputViolation represents a security issue found in model output.
@@ -130,6 +129,3 @@ func MaskSecrets(text string) string {
 	}
 	return result
 }
-
-// placeholder to avoid unused import
-var _ = strings.Contains
