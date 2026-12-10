@@ -65,9 +65,12 @@ func NewPromptChecker(policy v1alpha1.SecurityPolicy) (*PromptChecker, error) {
 }
 
 // Check evaluates a prompt against all security rules and returns violations.
-// Input is normalized before checking to defeat encoding bypass attacks.
+// Input is normalized before pattern matching to defeat encoding bypass
+// attacks; the size check deliberately measures the caller's original
+// prompt instead (see below).
 func (pc *PromptChecker) Check(prompt string) []Violation {
 	// Normalize input to defeat zero-width, encoding, and whitespace bypass attacks
+	original := prompt
 	prompt = NormalizeInput(prompt)
 
 	var violations []Violation
@@ -98,9 +101,20 @@ func (pc *PromptChecker) Check(prompt string) []Violation {
 		}
 	}
 
-	// Check max prompt tokens (rough estimate: 1 token ≈ 4 chars)
+	// Check max prompt tokens (rough estimate: 1 token ≈ 4 chars).
+	//
+	// Measured on the ORIGINAL prompt, not the normalized one. The two
+	// checks above want the normalized text, because an attacker shrinks
+	// the string to hide a pattern. This check wants the raw text,
+	// because normalization also shrinks it: padding a prompt with
+	// zero-width characters, soft hyphens or runs of separators drops
+	// every one of them from the normalized copy, so the estimate fell
+	// below the policy ceiling while the upstream tokenizer still saw —
+	// and billed for — the full input. Same string, two opposite
+	// requirements; using the normalized copy for both made the size
+	// ceiling the weaker of the two.
 	if pc.policy.MaxPromptTokens > 0 {
-		estimatedTokens := len(prompt) / 4
+		estimatedTokens := len(original) / 4
 		if estimatedTokens > pc.policy.MaxPromptTokens {
 			violations = append(violations, Violation{
 				Rule:     "max_tokens",

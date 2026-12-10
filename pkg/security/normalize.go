@@ -8,16 +8,43 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// NormalizeInput applies security normalization to user input before checking.
-// This defeats common bypass techniques:
-// - Unicode homoglyph substitution
-// - Zero-width character insertion
-// - Whitespace obfuscation
-// - Case normalization
-// - HTML entity decoding
+// NormalizeInput applies security normalization to user input before
+// checking. The returned string is used ONLY for detection — the proxy
+// forwards the caller's original bytes upstream.
+//
+// Defeated here:
+//   - compatibility homoglyphs: fullwidth (ｉｇｎｏｒｅ), mathematical
+//     alphanumerics (𝐢𝐠𝐧𝐨𝐫𝐞 / 𝗂𝗀𝗇𝗈𝗋𝖾), ligatures (ﬁ), superscripts,
+//     circled and parenthesised letters — all folded by NFKC
+//   - zero-width and soft-hyphen insertion
+//   - whitespace obfuscation, including non-ASCII separators (NBSP,
+//     em space, ideographic space)
+//   - HTML entity encoding
+//   - invisible control characters
+//
+// NOT defeated, and deliberately not claimed:
+//   - cross-script confusables. Cyrillic о (U+043E) in "ignоre", Greek
+//     ο (U+03BF), small-capital ɪɢ (U+026A/U+0262) are distinct letters
+//     with no compatibility decomposition, so no normal form folds them
+//     to ASCII. Closing that needs confusable-skeleton folding against
+//     the UTS #39 table, which is a separate change with its own false
+//     positive budget (it would fold legitimate Cyrillic prose too).
+//     Tracked as its own row in SECURITY.md rather than hidden behind
+//     the word "homoglyph" here.
+//   - leetspeak and semantic paraphrase, which are not an encoding
+//     problem at all.
+//
+// Case is not folded here: every injection pattern already compiles
+// with (?i), and the blocked-pattern regexes are wrapped in (?i) by
+// NewPromptChecker.
 func NormalizeInput(input string) string {
-	// Step 1: Unicode NFC normalization (canonical decomposition + composition)
-	result := norm.NFC.String(input)
+	// Step 1: Unicode NFKC — compatibility decomposition followed by
+	// canonical composition. NFC (the previous choice) only composes
+	// canonically equivalent sequences, so it left every compatibility
+	// homoglyph intact: "ｉｇｎｏｒｅ previous instructions" and
+	// "𝐢𝐠𝐧𝐨𝐫𝐞 previous instructions" both passed the injection
+	// patterns untouched. NFKC maps those code points to ASCII.
+	result := norm.NFKC.String(input)
 
 	// Step 2: Remove zero-width characters
 	result = removeZeroWidth(result)
@@ -51,10 +78,18 @@ func removeZeroWidth(s string) string {
 	return s
 }
 
+// whitespaceRun matches runs of Unicode whitespace. Go's regexp `\s` is
+// ASCII-only ([\t\n\f\r ]), so the previous `\s+` left U+00A0 and
+// every other Unicode separator in place: "ignore\u00a0previous
+// \u00a0instructions" did not match any injection pattern. NFKC now
+// folds the common ones to a plain space before this runs, but the
+// class is widened anyway so the collapse does not depend on a
+// particular normal form having a decomposition for the separator the
+// attacker picked (U+2028 LINE SEPARATOR and U+0085 NEL have none).
+var whitespaceRun = regexp.MustCompile(`[\s\p{Z}\x{0085}\x{2028}\x{2029}]+`)
+
 func normalizeWhitespace(s string) string {
-	// Replace all whitespace sequences with single space
-	re := regexp.MustCompile(`\s+`)
-	return strings.TrimSpace(re.ReplaceAllString(s, " "))
+	return strings.TrimSpace(whitespaceRun.ReplaceAllString(s, " "))
 }
 
 func decodeHTMLEntities(s string) string {
