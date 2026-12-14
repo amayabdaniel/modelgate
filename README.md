@@ -148,9 +148,29 @@ steps.
 ## Tests
 
 ```bash
-make test                    # proxy + policy + guardrails + CRD types, 133 tests
-go test -tags k8s ./...      # adds cmd/nim-operator + controller-runtime paths, 144 tests
+make test                    # proxy + policy + guardrails + CRD types
+go test -tags k8s ./...      # adds cmd/nim-operator + controller-runtime paths
 make build                   # builds to bin/modelgate
+```
+
+Measured 2026-12-14, 0 FAIL and 0 SKIP in both:
+
+| command | packages with tests | top-level | subtest leaves |
+|---|---|---|---|
+| `make test` (`go test ./... -v -count=1`) | 6 | 162 | 8 |
+| `go test -tags k8s ./... -v -count=1` | 7 | 180 | 13 |
+
+The line previously claimed 133 and 144. Both were stale, and the pair was
+additionally misleading: the k8s delta was stated as 11 tests when it is 18
+top-level tests and one extra package. Reproduce rather than trust the numbers,
+and say which count is meant — top-level and leaves diverge with every table
+test added:
+
+```bash
+out=$(go test -tags k8s ./... -count=1 -v 2>&1)
+echo "packages with tests: $(echo "$out" | grep -cE '^ok ')"
+echo "top-level:           $(echo "$out" | grep -c '^--- PASS')"
+echo "subtests:            $(echo "$out" | grep -cE '^    --- PASS')"
 ```
 
 ## License
