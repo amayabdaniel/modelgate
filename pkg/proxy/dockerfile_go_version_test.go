@@ -130,9 +130,9 @@ func parseGoModDirective(path string) (goVersion, error) {
 }
 
 type dockerfileFinding struct {
-	path     string // repo-relative
-	base     goVersion
-	goMod    string // repo-relative
+	path      string // repo-relative
+	base      goVersion
+	goMod     string // repo-relative
 	directive goVersion
 }
 

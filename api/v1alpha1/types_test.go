@@ -49,4 +49,3 @@ func TestSecurityPolicy_NegativeMaxTokens(t *testing.T) {
 		t.Fatal("expected error for negative max_prompt_tokens")
 	}
 }
-

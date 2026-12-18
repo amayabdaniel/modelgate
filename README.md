@@ -103,6 +103,7 @@ $ curl http://localhost:8080/v1/chat/completions \
 | Secret masking | Redacts API keys, GitHub tokens, AWS keys, OpenAI keys, bearer tokens |
 | Token rate limiting | Per-tenant token bucket with burst capacity |
 | Max prompt tokens | Reject oversized prompts |
+| **Inspection surface** | **Request body only.** Nothing in modelgate reads `r.URL` or the query string — verified by grep, not by reading this table. A query parameter reaches the provider unexamined. See "What the proxy forwards" below before closing that gap, because the obvious way to close it does not work. |
 | Security headers | X-Content-Type-Options, X-Frame-Options, Cache-Control |
 | Max body size | 10MB request body limit |
 | Audit logging | Every request logged with model, tenant, action, violations |
@@ -119,6 +120,45 @@ $ curl http://localhost:8080/v1/chat/completions \
 | LLM06 | Sensitive Information Disclosure | Implemented |
 
 See [SECURITY.md](SECURITY.md) for full threat model and coverage matrix.
+
+### What the proxy forwards
+
+The reverse proxy uses `httputil.ReverseProxy.Rewrite`, not `Director`. The
+deprecation of `Director` in Go 1.26 is not the reason; this is, measured
+2026-12-18 against an httptest backend with the inbound query
+`model=good&evil=1;admin=true&a=%zz`:
+
+| | what it sees / sends |
+|---|---|
+| `r.URL.Query()` | `map[model:[good]]` — three of four parameters dropped, no error |
+| `Director` | `model=good&evil=1;admin=true&a=%zz` — all four forwarded |
+| `Rewrite` | `model=good` — the part Go cannot parse back is gone |
+
+`;` has not been a parameter separator since Go 1.17 and `%zz` is not valid
+percent-encoding, so `Query()` discards both silently. Under `Director` a
+query-level guard written the obvious way — `r.URL.Query().Get(...)` — would
+inspect one parameter while the proxy forwarded four, and the two halves
+disagree in the caller's favour. `Rewrite` strips the unparsable remainder
+*before* the hook runs, so a guard and the wire see the same string. This is
+why the "Inspection surface" row above is a gap that can now be closed
+correctly rather than apparently.
+
+Two other differences, same measurement:
+
+- **Host.** `Director` left the outbound `Host` as the one the client sent, so
+  a client chose the Host header NVIDIA NIM or OpenAI saw. `SetURL` rewrites it
+  to the target's. A path-prefixed `--backend` still joins ahead of the inbound
+  path, as `NewSingleHostReverseProxy` did.
+- **`X-Forwarded-*`.** `Director` appended the peer address to whatever the
+  client supplied, so the upstream received `203.0.113.9, 127.0.0.1` for a
+  client that merely claimed to be `203.0.113.9`, and `X-Forwarded-Host:
+  evil.example` verbatim. `SetXForwarded` replaces all three from the real
+  inbound request. Nothing in modelgate reads these headers, so this was never
+  a bypass here — it was a forged value handed to whatever reads them upstream.
+
+All of it is pinned by `main_test.go`, which is also the first test of anything
+in `main.go`: the proxy wiring used to live inline in `main()` with no seam, so
+none of the above was observable from inside the repository.
 
 ## Backends
 
@@ -153,12 +193,15 @@ go test -tags k8s ./...      # adds cmd/nim-operator + controller-runtime paths
 make build                   # builds to bin/modelgate
 ```
 
-Measured 2026-12-14, 0 FAIL and 0 SKIP in both:
+Measured 2026-12-18, 0 FAIL and 0 SKIP in both:
 
 | command | packages with tests | top-level | subtest leaves |
 |---|---|---|---|
-| `make test` (`go test ./... -v -count=1`) | 6 | 162 | 8 |
-| `go test -tags k8s ./... -v -count=1` | 7 | 180 | 13 |
+| `make test` (`go test ./... -v -count=1`) | 7 | 169 | 8 |
+| `go test -tags k8s ./... -v -count=1` | 8 | 187 | 13 |
+
+On 2026-12-14 these were 6/162/8 and 7/180/13. The delta is `main_test.go`:
+seven tests and one newly-tested package, `main` itself.
 
 The line previously claimed 133 and 144. Both were stale, and the pair was
 additionally misleading: the k8s delta was stated as 11 tests when it is 18

@@ -160,8 +160,9 @@ func TestOutputScanningSecurityDocsMatchWiring(t *testing.T) {
 	}
 	m := outputScanningWiringMarkerRe.FindStringSubmatch(string(data))
 	if m == nil {
-		t.Fatalf("SECURITY.md missing marker — add exactly one instance of\n  <!-- output-scanning-wiring: scaffolded-only -->\nor\n  <!-- output-scanning-wiring: wired-in-proxy -->\nnext to the Data exfiltration row so this test can validate it against the pkg/proxy wire-up state.", // nolint: this message is read by a human running the test
-		)
+		// The message is long on purpose: it is read by a human running the
+		// test, and it names the exact two markers that satisfy this check.
+		t.Fatalf("SECURITY.md missing marker — add exactly one instance of\n  <!-- output-scanning-wiring: scaffolded-only -->\nor\n  <!-- output-scanning-wiring: wired-in-proxy -->\nnext to the Data exfiltration row so this test can validate it against the pkg/proxy wire-up state.")
 	}
 	marker := m[1]
 	docWired := marker == "wired-in-proxy"
